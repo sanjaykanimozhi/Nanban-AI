@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyMate AI</title>
+<style>
+:root{--bg:#f5f7fc;--card:#fff;--ink:#17235c;--line:#d5def0;--hi:#ffe45c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10162b;--card:#1a2240;--ink:#e8edff;--line:#35426d;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+header{position:sticky;top:0;background:var(--card);border-bottom:2px solid var(--line);padding:10px 14px}
+header b{font-size:1.3rem}
+nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px}
+main{max-width:720px;margin:auto;padding:18px 14px}
+h1{font-size:2rem;line-height:1.2;margin:8px 0}
+h2{margin:0 0 12px}
+button,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:10px 14px}
+button{cursor:pointer;white-space:nowrap}
+.go,nav .on{background:var(--hi);color:#17235c;border-color:var(--hi);font-weight:700}
+input,textarea{width:100%;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{margin-left:14%;border-left:6px solid var(--hi)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:16px}
+.tiles button{padding:20px 10px;text-align:left}
+section{display:none}section.show{display:block}
+</style></head><body>
+<header><b>📘 StudyMate AI</b><nav id="nav"></nav></header>
+<main>
+<section id="home" class="show">
+<h1>Study smarter, one topic at a time</h1>
+<p>Ask doubts, keep notes, plan your week and test yourself.</p>
+<button class="go" data-go="login">Get started</button>
+</section>
+
+<section id="login"><h2>Login</h2>
+<input id="name" placeholder="Your name" aria-label="Your name">
+<button class="go" id="enter">Continue</button>
+</section>
+
+<section id="dashboard"><h2 id="hello">Dashboard</h2>
+<div class="card" id="stats"></div>
+<div class="tiles">
+<button data-go="chatbot">💬 Ask a doubt</button><button data-go="notes">📝 Write notes</button>
+<button data-go="planner">📅 Plan study</button><button data-go="quiz">✅ Take a quiz</button>
+</div></section>
+
+<section id="chatbot"><h2>Chatbot</h2>
+<input id="key" type="password" placeholder="Paste your Claude API key (stays on this device)" aria-label="API key">
+<div id="chat"></div>
+<input id="msg" placeholder="Type your doubt" aria-label="Your doubt">
+<button class="go" id="send">Send</button>
+</section>
+
+<section id="notes"><h2>Notes</h2>
+<textarea id="note" rows="4" placeholder="Write a note" aria-label="Note"></textarea>
+<button class="go" id="addNote">Save note</button><div id="noteList"></div>
+</section>
+
+<section id="planner"><h2>Planner</h2>
+<input id="task" placeholder="Study task" aria-label="Study task">
+<input id="date" type="date" aria-label="Date">
+<button class="go" id="addTask">Add task</button><div id="taskList"></div>
+</section>
+
+<section id="quiz"><h2>Quiz</h2><div id="qbox"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+let name = load("name", ""), notes = load("notes", []), tasks = load("tasks", []), best = load("best", 0);
+const el = (tag, text, parent, cls) => { const e = document.createElement(tag); e.textContent = text; e.className = cls || ""; parent.appendChild(e); return e };
+
+const pages = ["home","login","dashboard","chatbot","notes","planner","quiz"];
+pages.forEach(p => el("button", p[0].toUpperCase() + p.slice(1), $("nav")).dataset.go = p);
+function go(p) {
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("show", s.id === p));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.go === p));
+  $("hello").textContent = name ? "Hello, " + name : "Dashboard";
+  $("stats").textContent = `Notes: ${notes.length}\nTasks: ${tasks.length}\nBest quiz score: ${best}/3`;
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go) });
+$("enter").onclick = () => { name = $("name").value.trim(); if (name) { save("name", name); go("dashboard") } };
+
+$("send").onclick = async () => {
+  const text = $("msg").value.trim(); if (!text) return;
+  el("div", text, $("chat"), "card me"); $("msg").value = "";
+  const reply = el("div", "Thinking…", $("chat"), "card");
+  const key = $("key").value.trim(); save("key", key);
+  if (!key) { reply.textContent = "Paste your API key in the box at the top first."; return }
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 800, system: "You are a patient study tutor. Explain simply, in plain text.", messages: [{ role: "user", content: text }] })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error?.message || "Request failed");
+    reply.textContent = data.content.filter(c => c.type === "text").map(c => c.text).join("");
+  } catch (e) { reply.textContent = "Could not get an answer: " + e.message }
+};
+
+function list(box, items, key, label) {
+  box.textContent = "";
+  items.forEach((item, i) => {
+    const c = el("div", label(item) + "\n", box, "card");
+    el("button", "Delete", c).onclick = () => { items.splice(i, 1); save(key, items); list(box, items, key, label) };
+  });
+}
+const showNotes = () => list($("noteList"), notes, "notes", n => n);
+const showTasks = () => list($("taskList"), tasks, "tasks", t => t.task + (t.date ? " (" + t.date + ")" : ""));
+$("addNote").onclick = () => { const v = $("note").value.trim(); if (!v) return; notes.push(v); save("notes", notes); $("note").value = ""; showNotes() };
+$("addTask").onclick = () => { const v = $("task").value.trim(); if (!v) return; tasks.push({ task: v, date: $("date").value }); save("tasks", tasks); $("task").value = ""; showTasks() };
+
+// Add your own questions: [question, [options], correct option number starting at 0]
+const Q = [["What is 12 × 8?", ["86","96","108"], 1], ["Which gas do plants take in?", ["Oxygen","Nitrogen","Carbon dioxide"], 2], ["What does HTML describe?", ["Page structure","Server power","Internet speed"], 0]];
+function quiz(i, score) {
+  const box = $("qbox"); box.textContent = "";
+  if (i === Q.length) {
+    best = Math.max(best, score); save("best", best);
+    el("div", `You scored ${score}/${Q.length}`, box, "card");
+    el("button", "Try again", box, "go").onclick = () => quiz(0, 0); return;
+  }
+  el("div", Q[i][0], box, "card");
+  Q[i][1].forEach((o, j) => el("button", o, box).onclick = () => quiz(i + 1, score + (j === Q[i][2])));
+}
+$("key").value = load("key", ""); showNotes(); showTasks(); quiz(0, 0); go("home");
+</script>
+</body></html>
